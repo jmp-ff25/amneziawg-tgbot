@@ -1,0 +1,57 @@
+# Production overrides
+# Запуск: docker compose -f docker-compose.yml -f docker-compose.prod.yml up -d
+
+services:
+
+  app:
+    build:
+      target: production
+    restart: always
+    deploy:
+      resources:
+        limits:
+          cpus: "1.0"
+          memory: 512M
+    logging:
+      driver: "json-file"
+      options:
+        max-size: "10m"
+        max-file: "3"
+
+  wg-manager:
+    build:
+      target: production
+    restart: always
+    deploy:
+      resources:
+        limits:
+          cpus: "0.5"
+          memory: 256M
+
+  worker:
+    restart: always
+    deploy:
+      replicas: 2                   # горизонтальное масштабирование воркеров
+      resources:
+        limits:
+          cpus: "1.0"
+          memory: 512M
+
+  beat:
+    restart: always
+    deploy:
+      replicas: 1                   # beat всегда в одном экземпляре
+
+  postgres:
+    restart: always
+    deploy:
+      resources:
+        limits:
+          memory: 1G
+
+  redis:
+    restart: always
+    deploy:
+      resources:
+        limits:
+          memory: 256M

@@ -1,0 +1,172 @@
+# Base compose — используется как основа для override.yml (dev) и prod.yml
+# Запуск: docker compose up  (dev подхватывает override.yml автоматически)
+
+services:
+
+  # ── FastAPI + Telegram Bot ─────────────────────────────────────────────────
+  app:
+    build:
+      context: .
+      dockerfile: deploy/app/Dockerfile
+    restart: unless-stopped
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+      wg-manager:
+        condition: service_healthy
+    networks:
+      - backend-net
+    env_file: .env
+    environment:
+      - API_URL=http://app:8000
+      - WG_MANAGER_URL=http://wg-manager:8001
+    ports:
+      - "${APP_PORT:-8000}:8000"
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost:8000/health"]
+      interval: 15s
+      timeout: 5s
+      retries: 3
+      start_period: 10s
+    # Нет docker.sock — намеренно
+
+  # ── Celery Worker ─────────────────────────────────────────────────────────
+  worker:
+    build:
+      context: .
+      dockerfile: deploy/app/Dockerfile
+    command: celery -A src.worker.celery_app worker --loglevel=info --concurrency=4
+    restart: unless-stopped
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+    networks:
+      - backend-net
+    env_file: .env
+    environment:
+      - WG_MANAGER_URL=http://wg-manager:8001
+    healthcheck:
+      test: ["CMD", "celery", "-A", "src.worker.celery_app", "inspect", "ping"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+      start_period: 15s
+
+  # ── Celery Beat (планировщик) ─────────────────────────────────────────────
+  beat:
+    build:
+      context: .
+      dockerfile: deploy/app/Dockerfile
+    command: celery -A src.worker.celery_app beat --loglevel=info
+    restart: unless-stopped
+    depends_on:
+      - redis
+    networks:
+      - backend-net
+    env_file: .env
+
+  # ── WireGuard Manager (единственный сервис с docker.sock) ─────────────────
+  wg-manager:
+    build:
+      context: .
+      dockerfile: deploy/wg-manager/Dockerfile
+    restart: unless-stopped
+    depends_on:
+      amnezia-awg:
+        condition: service_started
+    networks:
+      - backend-net
+      - wg-net
+    volumes:
+      - /var/run/docker.sock:/var/run/docker.sock:ro   # только чтение
+    environment:
+      - AWG_CONTAINER_NAME=${AWG_CONTAINER_NAME:-amnezia-awg}
+      - AWG_INTERFACE=${AWG_INTERFACE:-wg0}
+      - WG_MANAGER_SECRET=${WG_MANAGER_SECRET}         # shared secret для auth
+    # Не экспонируем порт наружу — только internal network
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost:8001/health"]
+      interval: 15s
+      timeout: 5s
+      retries: 3
+      start_period: 10s
+
+  # ── PostgreSQL ─────────────────────────────────────────────────────────────
+  postgres:
+    image: postgres:16-alpine
+    restart: unless-stopped
+    networks:
+      - backend-net
+    volumes:
+      - postgres-data:/var/lib/postgresql/data
+    environment:
+      - POSTGRES_DB=${POSTGRES_DB:-amneziawg}
+      - POSTGRES_USER=${POSTGRES_USER:-awg}
+      - POSTGRES_PASSWORD=${POSTGRES_PASSWORD}
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-awg} -d ${POSTGRES_DB:-amneziawg}"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      start_period: 10s
+
+  # ── Redis ─────────────────────────────────────────────────────────────────
+  redis:
+    image: redis:7-alpine
+    restart: unless-stopped
+    command: redis-server --requirepass ${REDIS_PASSWORD} --appendonly yes
+    networks:
+      - backend-net
+    volumes:
+      - redis-data:/data
+    healthcheck:
+      test: ["CMD", "redis-cli", "-a", "${REDIS_PASSWORD}", "ping"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+  # ── AmneziaWG ─────────────────────────────────────────────────────────────
+  amnezia-awg:
+    image: amneziavpn/amnezia-wg:latest
+    restart: unless-stopped
+    networks:
+      - wg-net
+    volumes:
+      - awg-config:/opt/amnezia/awg     # wg0.conf + keys (персистентно)
+    ports:
+      - "${AWG_UDP_PORT:-51820}:51820/udp"
+    cap_add:
+      - NET_ADMIN
+      - SYS_MODULE
+    sysctls:
+      - net.ipv4.ip_forward=1
+      - net.ipv6.conf.all.forwarding=1
+    # Не подключён к backend-net — намеренно
+    # Только wg-manager может с ним взаимодействовать через docker.sock
+
+
+networks:
+  backend-net:
+    driver: bridge
+    # internal: false — app должен достучаться до Telegram API
+
+  wg-net:
+    driver: bridge
+    internal: true    # полная изоляция — нет выхода наружу
+
+
+volumes:
+  postgres-data:
+    driver: local
+  redis-data:
+    driver: local
+  awg-config:
+    driver: local
+    driver_opts:
+      type: none
+      o: bind
+      device: ${AWG_CONFIG_PATH:-./data/awg}   # явный путь для бэкапов

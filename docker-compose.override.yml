@@ -1,0 +1,36 @@
+# Dev overrides — подхватывается автоматически при docker compose up
+# Горячая перезагрузка кода, открытые порты для отладки, relaxed limits
+
+services:
+
+  app:
+    build:
+      target: development
+    command: uvicorn src.api.main:app --host 0.0.0.0 --port 8000 --reload
+    volumes:
+      - ./src:/app/src:ro           # hot reload
+    environment:
+      - DEBUG=true
+      - LOG_LEVEL=debug
+
+  wg-manager:
+    build:
+      target: development
+    command: uvicorn src.wg_manager.main:app --host 0.0.0.0 --port 8001 --reload
+    volumes:
+      - ./src:/app/src:ro
+    environment:
+      - DEBUG=true
+    ports:
+      - "8001:8001"                 # в dev открываем для отладки
+
+  worker:
+    command: celery -A src.worker.celery_app worker --loglevel=debug --concurrency=2
+
+  postgres:
+    ports:
+      - "5432:5432"                 # открываем для GUI-клиентов (DBeaver и т.п.)
+
+  redis:
+    ports:
+      - "6379:6379"
