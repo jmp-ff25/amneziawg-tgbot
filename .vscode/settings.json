@@ -1,0 +1,13 @@
+{
+  "terminal.integrated.profiles.linux": {
+    "Amnezia Shell": {
+      "path": "docker",
+      "args": [
+        "exec",
+        "-it",
+        "amnezia-awg",
+        "sh"
+      ]
+    }
+  },
+}
