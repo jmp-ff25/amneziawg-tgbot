@@ -1,4 +1,4 @@
-.PHONY: help up down build logs ps migrate shell-app shell-db lint test test-integration
+.PHONY: help up down build logs ps migrate shell-app shell-db lint test test-integration env env-ci
 
 # ── Help ──────────────────────────────────────────────────────────────────────
 help:
@@ -65,5 +65,8 @@ prod-down: ## Остановить prod
 	docker compose -f docker-compose.yml -f docker-compose.prod.yml down
 
 # ── Utils ─────────────────────────────────────────────────────────────────────
-env: ## Создать .env из примера
-	cp -n .env.example .env && echo ".env создан"
+env: ## Сгенерировать .env через setup.sh
+	bash setup.sh
+
+env-ci: ## Сгенерировать .env без интерактива (CI/CD)
+	bash setup.sh --ci
