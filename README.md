@@ -71,30 +71,75 @@ graph TD
 
 > `app` не имеет доступа к `docker.sock`. Только `wg-manager` взаимодействует с контейнером.
 
-## Конфигурация
+## Быстрый старт
+
+Для установки на VPS достаточно одной команды — репозиторий клонировать не нужно.
+
+### Интерактивный режим (рекомендуется)
+
+Скрипт запросит `BOT_TOKEN`, автоматически определит публичный IP сервера и сгенерирует все секреты:
 
 ```bash
-cp .env.example .env   # заполнить перед запуском
+curl -fsSL https://raw.githubusercontent.com/jmp-ff25/amneziawg-tgbot/main/setup.sh | bash
 ```
 
-| Переменная | Обязательна | Описание |
-|---|---|---|
-| `BOT_TOKEN` | для бота | Токен Telegram-бота |
-| `WG_HOST` | да | Публичный IP сервера WireGuard |
-| `WG_MANAGER_URL` | в compose | `http://wg-manager:8001` |
-| `WG_MANAGER_SECRET` | да | Shared secret между app и wg-manager |
-| `DATABASE_URL` | нет | PostgreSQL. Без него — in-memory хранилище |
-| `REDIS_URL` | нет | Celery broker. Без него — задачи выполняются синхронно |
-| `API_URL` | нет | Адрес API для бота (по умолчанию `http://localhost:8000`) |
+Затем:
+
+```bash
+git clone https://github.com/jmp-ff25/amneziawg-tgbot.git && cd amneziawg-tgbot
+make up       # поднять все сервисы
+make migrate  # применить миграции БД
+```
+
+### Неинтерактивный режим (CI/CD, скрипты)
+
+Передай `BOT_TOKEN` через переменную окружения — всё остальное генерируется автоматически:
+
+```bash
+BOT_TOKEN=<твой_токен> curl -fsSL https://raw.githubusercontent.com/jmp-ff25/amneziawg-tgbot/main/setup.sh | bash -s -- --ci
+```
+
+Полезно для автоматизированного деплоя: IP определяется сам, пароли и секреты генерируются случайно, файл создаётся без единого prompt.
+
+---
+
+## Конфигурация
+
+`setup.sh` создаёт `.env` автоматически. Если нужно собрать вручную — используй `.env.example` как шаблон:
+
+```bash
+cp .env.example .env
+```
+
+| Переменная | Обязательна | Как задаётся | Описание |
+|---|---|---|---|
+| `BOT_TOKEN` | да | вручную / `--ci` env | Токен Telegram-бота от @BotFather |
+| `WG_HOST` | да | авто-определяется | Публичный IP сервера WireGuard |
+| `WG_MANAGER_SECRET` | да | генерируется | Shared secret между `app` и `wg-manager` |
+| `POSTGRES_PASSWORD` | да | генерируется | Пароль PostgreSQL |
+| `REDIS_PASSWORD` | да | генерируется | Пароль Redis |
+| `WG_MANAGER_URL` | в compose | по умолчанию | `http://wg-manager:8001` |
+| `DATABASE_URL` | нет | собирается из выше | PostgreSQL. Без него — in-memory хранилище |
+| `REDIS_URL` | нет | собирается из выше | Celery broker |
+| `API_URL` | нет | собирается из выше | Адрес API для бота |
+
+### Что делает `setup.sh`
+
+| Шаг | Действие |
+|---|---|
+| Зависимости | Проверяет `curl`, `openssl`; устанавливает при отсутствии (apt/yum/apk/brew) |
+| `BOT_TOKEN` | Запрашивает интерактивно или читает из env в `--ci` |
+| `WG_HOST` | Определяет публичный IP через несколько fallback-сервисов |
+| Секреты | `openssl rand` → уникальные значения при каждом запуске |
+| `DATABASE_URL` / `REDIS_URL` | Собирает автоматически из сгенерированных паролей |
+| Права | `chmod 600 .env` — файл доступен только владельцу |
 
 ## Запуск
 
 ### Docker Compose (рекомендуется)
 
 ```bash
-make env        # создать .env из примера
-# отредактировать .env
-
+make env        # запустить setup.sh интерактивно
 make up         # поднять все сервисы (dev)
 make migrate    # применить миграции БД
 make logs       # следить за логами
