@@ -37,40 +37,6 @@ sequenceDiagram
     API-->>Bot: status: done + vpn_link
     Bot-->>User: vpn:// ссылка
 ```
-
-## Инфраструктура
-
-```mermaid
-graph TD
-    Internet -->|443/Telegram API| app
-    Internet -->|51820/UDP/VPN| awg
-
-    subgraph backend-net
-        app["app\nFastAPI + aiogram"]
-        worker["worker\nCelery"]
-        beat["beat\nCelery scheduler"]
-        wgm["wg-manager\n⚠ docker.sock"]
-        redis["Redis"]
-        pg["PostgreSQL"]
-    end
-
-    subgraph wg-net [wg-net internal]
-        wgm
-        awg["amnezia-awg"]
-    end
-
-    app --> redis
-    app --> pg
-    app --> wgm
-    worker --> redis
-    worker --> pg
-    worker --> wgm
-    beat --> redis
-    wgm -->|Docker SDK| awg
-```
-
-> `app` не имеет доступа к `docker.sock`. Только `wg-manager` взаимодействует с контейнером.
-
 ## Быстрый старт
 
 Для установки на VPS достаточно одной команды — репозиторий клонировать не нужно.
